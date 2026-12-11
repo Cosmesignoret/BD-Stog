@@ -87,3 +87,17 @@ El script `01` elimina y recrea los objetos, por lo que se puede ejecutar varias
 
 ## Integrantes
 Vicente Curitol · Juan Salgado · Luis San Martín · Lucas Pérez · Ayline Sandoval — Sección 004D, profesor Erwin Aguilera Segura.
+
+
+
+
+comandos:
+
+docker run -d --name oracle-stog -p 1522:1521 -e ORACLE_PASSWORD=Stog2026 -e APP_USER=STOG_EFT -e APP_USER_PASSWORD=STOG_EFT -v oracle-stog-data:/opt/oracle/oradata gvenzl/oracle-free:slim
+
+docker logs -f oracle-stog
+
+docker compose up -d
+
+docker cp STOG_EFT_mongosh.js mongodb-clase:/tmp/
+docker exec -it mongodb-clase mongosh --file /tmp/STOG_EFT_mongosh.js
