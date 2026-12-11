@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STOG NoSQL — Consola CRUD MongoDB (BDY1103 EP3)</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark">STOG</span>
+        <div>
+          <div class="brand-title">Consola NoSQL · MongoDB</div>
+          <div class="brand-sub">BDY1103 Evaluación Parcial 3 — Modelo Documental y CRUD</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" aria-label="Secciones principales">
+        <button class="nav-tab active" data-tab="productos">Productos</button>
+        <button class="nav-tab" data-tab="clientes">Clientes</button>
+        <button class="nav-tab" data-tab="ventas">Ventas</button>
+        <button class="nav-tab" data-tab="comparativa">¿Por qué NoSQL en STOG?</button>
+      </nav>
+
+      <div class="status-controls">
+        <div id="dbStatusBadge" class="status-badge status-loading">
+          <span class="dot"></span>
+          <span id="dbStatusText">Conectando...</span>
+        </div>
+        <button id="btnReconnect" class="btn btn-ghost btn-sm" title="Reintentar conexión con MongoDB">Reconectar</button>
+        <button id="btnSeed" class="btn btn-outline-green btn-sm">Restaurar datos (Seed)</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="fallbackBanner" class="fallback-banner hidden">
+    <span>
+      MongoDB no respondió en <code id="bannerUri">localhost:27017</code>. La app está operando en <strong>modo respaldo en memoria</strong>.
+      Para conectar con MongoDB real ejecuta <code>docker compose up -d</code> o enciende tu contenedor <code>mongodb-clase</code> y presiona <strong>Reconectar</strong>.
+    </span>
+  </div>
+
+  <div id="toastArea" class="toast-area" aria-live="polite"></div>
+
+  <main class="main-shell">
+    <!-- ==================== TAB 1: PRODUCTOS ==================== -->
+    <section id="tab-productos" class="tab-panel active">
+      <div class="panel-header">
+        <div>
+          <h1>Catálogo de Productos (Esquema Flexible + Multisede)</h1>
+          <p class="panel-desc">
+            Juegos, consolas, accesorios y gift cards conviven en la misma colección <code>productos</code> con atributos propios,
+            subdocumentos embebidos (<code>proveedor</code>, <code>promocion</code>) y stock por sede (<code>inventario_sedes</code>).
+          </p>
+        </div>
+        <button id="btnNuevoProducto" class="btn btn-primary">+ Nuevo producto</button>
+      </div>
+
+      <div class="filter-bar">
+        <input type="text" id="filtroQ" placeholder="Buscar por código, nombre o desarrolladora..." />
+        <select id="filtroTipo">
+          <option value="">Todos los tipos</option>
+          <option value="JUEGO">JUEGO</option>
+          <option value="ACCESORIO">ACCESORIO</option>
+          <option value="CONSOLA">CONSOLA</option>
+          <option value="GIFT_CARD">GIFT_CARD</option>
+        </select>
+        <select id="filtroRegion">
+          <option value="">Todas las regiones</option>
+          <option value="Metropolitana">Región Metropolitana</option>
+          <option value="Valparaiso">Región de Valparaíso</option>
+        </select>
+        <input type="text" id="filtroEtiqueta" placeholder="Etiqueta (ej: RPG)" />
+        <input type="number" id="filtroPrecioMax" placeholder="Precio máx ($)" min="0" />
+        <button id="btnFiltrarProductos" class="btn btn-secondary">Filtrar (find)</button>
+        <button id="btnLimpiarFiltros" class="btn btn-ghost">Limpiar</button>
+      </div>
+
+      <div id="productosGrid" class="cards-grid"></div>
+    </section>
+
+    <!-- ==================== TAB 2: CLIENTES ==================== -->
+    <section id="tab-clientes" class="tab-panel">
+      <div class="panel-header">
+        <div>
+          <h1>Clientes de STOG (Subdocumentos y Arrays)</h1>
+          <p class="panel-desc">
+            Cada cliente agrupa su dirección embebida (<code>calle</code>, <code>comuna</code>, <code>region</code>) y sus arreglos
+            de plataformas favoritas e intereses manipulables con <code>$push</code> y <code>$pull</code>.
+          </p>
+        </div>
+        <button id="btnNuevoCliente" class="btn btn-primary">+ Nuevo cliente</button>
+      </div>
+
+      <div id="clientesGrid" class="cards-grid two-col"></div>
+    </section>
+
+    <!-- ==================== TAB 3: VENTAS ==================== -->
+    <section id="tab-ventas" class="tab-panel">
+      <div class="panel-header">
+        <div>
+          <h1>Ventas (Referencias Lógicas + Cancelación Lógica)</h1>
+          <p class="panel-desc">
+            Las ventas referencian lógicamente a <code>cliente_id</code> y <code>producto_codigo</code>, descuentan stock por sede con <code>$inc</code>
+            y utilizan <strong>cancelación lógica</strong> (<code>$set estado: "CANCELADA"</code>) para preservar la trazabilidad.
+          </p>
+        </div>
+      </div>
+
+      <div class="ventas-layout">
+        <div class="surface-box">
+          <h2>Registrar nueva venta</h2>
+          <form id="formNuevaVenta" class="stack-form">
+            <label>
+              Cliente (referencia lógica <code>cliente_id</code>)
+              <select id="ventaCliente" required></select>
+            </label>
+            <label>
+              Producto (referencia lógica <code>producto_codigo</code>)
+              <select id="ventaProducto" required></select>
+            </label>
+            <label>
+              Sede de despacho / retiro
+              <select id="ventaSede" required></select>
+            </label>
+            <div class="form-row-2">
+              <label>
+                Cantidad
+                <input type="number" id="ventaCantidad" min="1" value="1" required />
+              </label>
+              <label>
+                Método de pago
+                <select id="ventaMetodoPago">
+                  <option value="DEBITO">DEBITO</option>
+                  <option value="CREDITO">CREDITO</option>
+                  <option value="TRANSFERENCIA">TRANSFERENCIA</option>
+                  <option value="EFECTIVO">EFECTIVO</option>
+                </select>
+              </label>
+            </div>
+            <label>
+              Vendedor
+              <input type="text" id="ventaVendedor" value="Camila Fuentes" required />
+            </label>
+            <div id="ventaPreview" class="preview-box">Selecciona producto y cantidad para calcular total.</div>
+            <button type="submit" class="btn btn-primary">Registrar venta (insertOne + $inc)</button>
+          </form>
+        </div>
+
+        <div class="surface-box">
+          <div class="box-head">
+            <h2>Historial de ventas</h2>
+            <select id="filtroEstadoVenta">
+              <option value="">Todos los estados</option>
+              <option value="CONFIRMADA">CONFIRMADA</option>
+              <option value="PENDIENTE">PENDIENTE</option>
+              <option value="CANCELADA">CANCELADA</option>
+            </select>
+          </div>
+          <div id="ventasList" class="ventas-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: COMPARATIVA SQL vs NoSQL ==================== -->
+    <section id="tab-comparativa" class="tab-panel">
+      <div class="panel-header">
+        <div>
+          <h1>¿Por qué pasamos de Oracle SQL (EP1/EP2) a MongoDB (EP3) en STOG?</h1>
+          <p class="panel-desc">
+            Fundamento técnico para la defensa: no se trata de que "MongoDB sea mejor", sino de qué problemas reales del negocio STOG resuelve mejor cada modelo.
+          </p>
+        </div>
+      </div>
+
+      <div class="compare-grid">
+        <div class="surface-box">
+          <h2>1. Catálogo heterogéneo sin columnas NULL</h2>
+          <p>
+            En <strong>Oracle SQL</strong>, una tabla rígida <code>PRODUCTO</code> obliga a crear columnas para todos los tipos posibles
+            (<code>plataforma</code>, <code>almacenamiento_gb</code>, <code>bateria_horas</code>, <code>monto_usd</code>) dejando la mayoría en <code>NULL</code> o creando múltiples subtablas con <code>JOIN</code>.
+          </p>
+          <p>
+            En <strong>MongoDB</strong>, el <strong>esquema flexible</strong> permite que un <code>JUEGO</code>, una <code>CONSOLA</code>, un <code>ACCESORIO</code> y una <code>GIFT_CARD</code> vivan en la misma colección <code>productos</code> guardando solo los atributos que les corresponden.
+          </p>
+        </div>
+
+        <div class="surface-box">
+          <h2>2. De 15 tablas + 5 JOINs a 3 colecciones</h2>
+          <p>
+            En <strong>EP1/EP2</strong> consultar un producto completo en Oracle requería unir <code>PRODUCTO</code>, <code>CATEGORIA</code>, <code>DESARROLLADORA</code>, <code>PROVEEDOR</code>, <code>PROMOCION</code>, <code>INVENTARIO</code> y <code>SEDE</code>.
+          </p>
+          <p>
+            En <strong>MongoDB</strong>, como el proveedor, la promoción y las sedes se consultan siempre junto al producto, se <strong>embeben en el mismo documento</strong>. Una sola lectura devuelve el JSON completo listo para la tienda web de STOG.
+          </p>
+        </div>
+
+        <div class="surface-box">
+          <h2>3. Inventario multisede (Mejora de EP1 resuelta)</h2>
+          <p>
+            En la retroalimentación de la EP1 se sugirió permitir que un mismo producto tenga stock independiente en varias sucursales.
+          </p>
+          <p>
+            El arreglo embebido <code>inventario_sedes: [{ sede, region, stock, stock_minimo }]</code> resuelve el stock multisede sin tablas intermedias ni <code>JOIN</code>, actualizando cada sede de forma atómica con el operador posicional <code>$inc</code>.
+          </p>
+        </div>
+
+        <div class="surface-box">
+          <h2>4. Arquitectura Híbrida: ¿Cuándo seguir usando SQL?</h2>
+          <p>
+            MongoDB <strong>no reemplaza</strong> a Oracle en todo el negocio. Para <strong>facturación tributaria (SII)</strong>, cierre contable estricto y reglas ACID multi-tabla con triggers (EP2), <strong>Oracle SQL</strong> sigue siendo superior.
+          </p>
+          <p>
+            Para el <strong>catálogo dinámico, filtros web rápidos, reseñas y disponibilidad multisede</strong>, <strong>MongoDB</strong> entrega agilidad de esquema, lectura en un paso y formato JSON nativo.
+          </p>
+        </div>
+      </div>
+
+      <div class="surface-box mt-16">
+        <h2>Resumen de Decisiones de Modelado en STOG</h2>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Decisión en MongoDB</th>
+                <th>Dónde se aplicó en STOG</th>
+                <th>Criterio de ingeniería que la justifica</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Documentos embebidos</strong></td>
+                <td><code>productos.proveedor</code>, <code>productos.promocion</code>, <code>clientes.direccion</code></td>
+                <td>Datos que se consultan siempre junto al documento padre; evita <code>JOIN</code> en cada vista de catálogo.</td>
+              </tr>
+              <tr>
+                <td><strong>Arrays de subdocumentos</strong></td>
+                <td><code>productos.inventario_sedes</code>, <code>ventas.items</code></td>
+                <td>Permite manejar inventario multisede e ítems de boleta dentro de la unidad lógica principal.</td>
+              </tr>
+              <tr>
+                <td><strong>Arrays simples</strong></td>
+                <td><code>productos.plataformas</code>, <code>productos.etiquetas</code>, <code>clientes.intereses</code></td>
+                <td>Almacena múltiples valores sin tablas puente N:M; permite filtros y updates con <code>$push</code> / <code>$pull</code>.</td>
+              </tr>
+              <tr>
+                <td><strong>Referencias lógicas</strong></td>
+                <td><code>ventas.cliente_id</code> y <code>ventas.items[].producto_codigo</code></td>
+                <td>Clientes y productos tienen ciclo de vida independiente y no deben duplicarse masivamente dentro de cada venta.</td>
+              </tr>
+              <tr>
+                <td><strong>Esquema flexible</strong></td>
+                <td>Atributos propios según <code>tipo</code> en <code>productos</code></td>
+                <td>Evita campos <code>NULL</code> y permite incorporar nuevos rubros (ej. sillas gamer o suscripciones) sin alterar DDL.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== CONSOLA MONGOSH EN VIVO ==================== -->
+  <aside class="mongosh-drawer" id="mongoshDrawer">
+    <div class="drawer-header">
+      <div class="drawer-title">
+        <span class="prompt-symbol">&gt;_</span>
+        <span>Consola <code>mongosh</code> en vivo (comandos equivalentes ejecutados por tus acciones CRUD)</span>
+      </div>
+      <div class="drawer-actions">
+        <button id="btnCopyLastCmd" class="btn btn-ghost btn-xs">Copiar último</button>
+        <button id="btnClearLog" class="btn btn-ghost btn-xs">Limpiar</button>
+        <button id="btnToggleDrawer" class="btn btn-ghost btn-xs">Minimizar</button>
+      </div>
+    </div>
+    <div id="mongoshLog" class="drawer-body"></div>
+  </aside>
+
+  <!-- ==================== MODAL NUEVO / EDITAR PRODUCTO ==================== -->
+  <div id="modalProducto" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h2 id="modalProductoTitle">Nuevo producto</h2>
+        <button class="modal-close" data-close="modalProducto">&times;</button>
+      </div>
+      <form id="formProducto" class="modal-body stack-form">
+        <input type="hidden" id="prodEditMode" value="create" />
+        <div class="form-row-3">
+          <label>Código*
+            <input type="text" id="prodCodigo" placeholder="Ej: PRD008" required />
+          </label>
+          <label>Tipo (define atributos)*
+            <select id="prodTipo" required>
+              <option value="JUEGO">JUEGO</option>
+              <option value="ACCESORIO">ACCESORIO</option>
+              <option value="CONSOLA">CONSOLA</option>
+              <option value="GIFT_CARD">GIFT_CARD</option>
+            </select>
+          </label>
+          <label>Categoría*
+            <input type="text" id="prodCategoria" placeholder="Ej: ACCION" required />
+          </label>
+        </div>
+
+        <div class="form-row-2">
+          <label>Nombre*
+            <input type="text" id="prodNombre" placeholder="Ej: Cyberpunk 2077" required />
+          </label>
+          <label>Precio ($ CLP)*
+            <input type="number" id="prodPrecio" min="0" required />
+          </label>
+        </div>
+
+        <div id="camposDinamicos" class="dynamic-fields-box"></div>
+
+        <fieldset class="fieldset-box">
+          <legend>Documento embebido: Proveedor y Promoción</legend>
+          <div class="form-row-3">
+            <label>Proveedor
+              <input type="text" id="prodProvNombre" value="Distribuidora GameHouse" />
+            </label>
+            <label>Contacto proveedor
+              <input type="text" id="prodProvContacto" value="+56221111111" />
+            </label>
+            <label>Descuento promo (%)
+              <input type="number" id="prodPromoPct" min="0" max="90" value="0" />
+            </label>
+          </div>
+          <div class="form-row-2">
+            <label>Descripción promoción
+              <input type="text" id="prodPromoDesc" placeholder="Ej: Oferta Fin de Semana" />
+            </label>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="prodPromoVigente" checked />
+              Promoción vigente actualmente
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset id="fieldsetSedeInicial" class="fieldset-box">
+          <legend>Stock inicial en sede (para nuevo producto)</legend>
+          <div class="form-row-3">
+            <label>Sede
+              <select id="prodSedeInicial">
+                <option value="STOG Santiago Centro">STOG Santiago Centro (RM)</option>
+                <option value="STOG Providencia">STOG Providencia (RM)</option>
+                <option value="STOG Vina del Mar">STOG Vina del Mar (Valparaiso)</option>
+                <option value="Tienda Online STOG">Tienda Online STOG</option>
+              </select>
+            </label>
+            <label>Stock inicial
+              <input type="number" id="prodStockInicial" min="0" value="15" />
+            </label>
+            <label>Stock mínimo
+              <input type="number" id="prodStockMin" min="0" value="3" />
+            </label>
+          </div>
+        </fieldset>
+
+        <label>Etiquetas (separadas por coma)
+          <input type="text" id="prodEtiquetas" placeholder="Ej: RPG, Mundo Abierto, PC" />
+        </label>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close="modalProducto">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar en MongoDB</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL NUEVO / EDITAR CLIENTE ==================== -->
+  <div id="modalCliente" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modalClienteTitle">Nuevo cliente</h2>
+        <button class="modal-close" data-close="modalCliente">&times;</button>
+      </div>
+      <form id="formCliente" class="modal-body stack-form">
+        <input type="hidden" id="cliEditMode" value="create" />
+        <div class="form-row-2">
+          <label>ID Cliente*
+            <input type="text" id="cliId" placeholder="Ej: CLI004" required />
+          </label>
+          <label>RUT*
+            <input type="text" id="cliRut" placeholder="Ej: 20.444.444-4" required />
+          </label>
+        </div>
+        <div class="form-row-2">
+          <label>Nombre completo*
+            <input type="text" id="cliNombre" required />
+          </label>
+          <label>Email*
+            <input type="email" id="cliEmail" required />
+          </label>
+        </div>
+        <div class="form-row-3">
+          <label>Calle
+            <input type="text" id="cliCalle" placeholder="Av. Principal 123" />
+          </label>
+          <label>Comuna
+            <input type="text" id="cliComuna" value="Santiago" />
+          </label>
+          <label>Región
+            <select id="cliRegion">
+              <option value="Metropolitana">Metropolitana</option>
+              <option value="Valparaiso">Valparaiso</option>
+            </select>
+          </label>
+        </div>
+        <div class="form-row-2">
+          <label>Plataformas favoritas (coma)
+            <input type="text" id="cliPlataformas" value="PC, PS5" />
+          </label>
+          <label>Intereses (coma)
+            <input type="text" id="cliIntereses" value="RPG, Accion" />
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close="modalCliente">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar cliente</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL VER JSON ==================== -->
+  <div id="modalJson" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modalJsonTitle">Documento JSON en MongoDB</h2>
+        <button class="modal-close" data-close="modalJson">&times;</button>
+      </div>
+      <div class="modal-body">
+        <pre id="modalJsonContent" class="json-viewer"></pre>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-close="modalJson">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL CONFIRMAR DELETE SEGURO ==================== -->
+  <div id="modalDelete" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Verificación previa antes de eliminar (Regla profesional)</h2>
+        <button class="modal-close" data-close="modalDelete">&times;</button>
+      </div>
+      <div class="modal-body stack-form">
+        <p id="deleteWarningText" class="warn-text"></p>
+        <div class="small-label">Resultado de la consulta previa <code>find()</code>:</div>
+        <pre id="deletePreviewJson" class="json-viewer"></pre>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-close="modalDelete">Cancelar</button>
+        <button type="button" id="btnConfirmDelete" class="btn btn-danger">Confirmar deleteOne()</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
